@@ -1892,6 +1892,16 @@ p {
 }
 
 @media (max-width: 640px) {
+  .topbar-controls {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .year-switch,
+  .set-switch {
+    flex-wrap: wrap;
+  }
+
   .app-main {
     padding: 1rem 0.85rem 2.5rem;
   }

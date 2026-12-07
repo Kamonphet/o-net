@@ -2,6 +2,7 @@
 work/
 group_A-B1-C1/
 group_B2-C2/
+onet67/
 
 # Secrets & environment files
 .env

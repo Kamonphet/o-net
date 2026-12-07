@@ -39,6 +39,7 @@
   // -------------------------------------------------------------------------
   function defaultStore() {
     return {
+      selectedYear: 2568,
       selectedGroup: "A",
       selectedMode: "tutor",
       fontScale: "md",
@@ -47,6 +48,32 @@
       tutorSessions: {},  // { "A_math": { answers: {}, checked: {}, lastNo: 1 } }
       examRecords: {}     // { "A_math": { bestScore: 93.5, attempts: 1, lastScore: 93.5 } }
     };
+  }
+
+  function getActiveYearMeta() {
+    const years = Array.isArray(DATA?.years) ? DATA.years : [];
+    const targetYear = Number(store.selectedYear) || Number(DATA?.defaultYear) || 2568;
+    const yearMeta =
+      years.find((y) => Number(y.year) === targetYear) ||
+      years.find((y) => Number(y.year) === Number(DATA?.defaultYear)) ||
+      years[0];
+
+    if (!yearMeta) {
+      return {
+        year: DATA?.year || 2568,
+        label: `ปี ${DATA?.year || 2568}`,
+        fullLabel: `ปีการศึกษา ${DATA?.year || 2568}`,
+        examDate: DATA?.examDate || "",
+        sets: DATA?.sets || [],
+        paperKeys: {}
+      };
+    }
+
+    store.selectedYear = yearMeta.year;
+    if (!yearMeta.sets.some((s) => s.group === store.selectedGroup)) {
+      store.selectedGroup = yearMeta.sets[0]?.group || "A";
+    }
+    return yearMeta;
   }
 
   function loadStore() {
@@ -379,6 +406,10 @@
       const el = document.getElementById(id);
       if (el) el.hidden = id !== viewId;
     });
+    const yearSwitch = document.getElementById("topbar-year-slot");
+    if (yearSwitch) {
+      yearSwitch.hidden = viewId !== "view-home";
+    }
     const setSwitch = document.getElementById("topbar-set-Slot");
     if (setSwitch) {
       setSwitch.hidden = viewId !== "view-home";
@@ -412,16 +443,47 @@
     session = null;
     showView("view-home");
 
+    const yearMeta = getActiveYearMeta();
     const group = store.selectedGroup;
     const mode = store.selectedMode;
-    const setMeta = DATA.sets.find((s) => s.group === group) || DATA.sets[0];
+    const setMeta = yearMeta.sets.find((s) => s.group === group) || yearMeta.sets[0];
 
-    // Update topbar set buttons
-    document.querySelectorAll("[data-set-group]").forEach((btn) => {
-      const active = btn.dataset.setGroup === group;
-      btn.classList.toggle("is-active", active);
-      btn.setAttribute("aria-pressed", String(active));
-    });
+    // Render topbar year buttons
+    const yearSlot = document.getElementById("topbar-year-slot");
+    if (yearSlot && Array.isArray(DATA.years)) {
+      yearSlot.innerHTML = DATA.years
+        .map((y) => {
+          const active = Number(y.year) === Number(yearMeta.year);
+          return `<button type="button" class="seg-btn ${active ? "is-active" : ""}" data-exam-year="${y.year}" aria-pressed="${active}">${escapeHtml(y.label)}</button>`;
+        })
+        .join("");
+    }
+
+    // Render topbar set buttons for selected year
+    const setSlot = document.getElementById("topbar-set-Slot");
+    if (setSlot) {
+      setSlot.innerHTML = yearMeta.sets
+        .map((s) => {
+          const active = s.group === group;
+          return `<button type="button" class="seg-btn ${active ? "is-active" : ""}" data-set-group="${escapeHtml(s.group)}" aria-pressed="${active}">${escapeHtml(s.label)}</button>`;
+        })
+        .join("");
+    }
+
+    // Update year/set headers
+    const brandMetaEl = document.getElementById("brand-meta");
+    if (brandMetaEl) {
+      brandMetaEl.textContent = `${yearMeta.fullLabel} · สอบ ${yearMeta.examDate}`;
+    }
+
+    const groupPapersMap = (yearMeta.paperKeys && yearMeta.paperKeys[group]) || {};
+    const availableSubjects = DATA.subjects.filter((subj) => Boolean(groupPapersMap[subj.id]));
+
+    const homeSubEl = document.getElementById("home-subtitle");
+    if (homeSubEl) {
+      homeSubEl.textContent =
+        `ข้อสอบจริง${yearMeta.fullLabel} (${availableSubjects.length} รายวิชา) พร้อมเฉลยตรวจสอบจากกระดาษคำตอบ สทศ. และคำอธิบายวิธีคิดอย่างละเอียดทุกข้อ`;
+    }
 
     // Update mode radio buttons
     document.querySelectorAll(".mode-option").forEach((btn) => {
@@ -431,9 +493,9 @@
     });
 
     document.getElementById("active-set-badge").textContent =
-      `${setMeta.label} · ${setMeta.subLabel}`;
+      `${yearMeta.fullLabel} · ${setMeta.label} · ${setMeta.subLabel}`;
 
-    // Render 4 subjects
+    // Render available subjects for selected year & set
     const listEl = document.getElementById("subject-list");
     let subjectRowsHtml = "";
 
@@ -443,9 +505,10 @@
     let totalWrongInSet = 0;
     const reviewItems = [];
 
-    DATA.subjects.forEach((subj) => {
-      const paperKey = `${group}_${subj.id}`;
+    availableSubjects.forEach((subj) => {
+      const paperKey = groupPapersMap[subj.id];
       const paper = DATA.papers[paperKey];
+      if (!paper) return;
       const tutorSaved = store.tutorSessions[paperKey] || { answers: {}, checked: {} };
       const examRec = store.examRecords[paperKey] || null;
       const starredCount = (store.bookmarks[paperKey] || []).length;
@@ -504,7 +567,7 @@
           <div class="subject-info">
             <div class="subject-title-line">
               <h3 class="subject-name">${escapeHtml(subj.name)}</h3>
-              <span class="subject-code">รหัสวิชา ${subj.code} · ชุดที่ ${paper.setCode}</span>
+              <span class="subject-code">รหัสวิชา ${subj.code} · ปี ${paper.year} · ชุดที่ ${paper.setCode}</span>
             </div>
             <p class="subject-spec">จำนวน ${subj.questionCount} ข้อ (${escapeHtml(secSummary)}) · เวลาสอบ ${subj.durationMinutes} นาที · ${subj.totalPoints} คะแนน</p>
             <div class="subject-progress-row">${progressTags}</div>
@@ -522,18 +585,18 @@
 
     // Overall stats sidebar
     const statsEl = document.getElementById("overall-stats");
-    const examsTaken = DATA.subjects.filter(
-      (s) => Boolean(store.examRecords[`${group}_${s.id}`])
+    const examsTaken = availableSubjects.filter(
+      (s) => Boolean(store.examRecords[groupPapersMap[s.id]])
     ).length;
 
     statsEl.innerHTML = `
       <div class="stat-item">
-        <dt>ความคืบหน้าโหมดติว (${escapeHtml(setMeta.label)})</dt>
+        <dt>ความคืบหน้าโหมดติว (${escapeHtml(yearMeta.label)} · ${escapeHtml(setMeta.label)})</dt>
         <dd>${totalCheckedInSet} / ${totalQuestionsInSet}</dd>
       </div>
       <div class="stat-item">
         <dt>วิชาที่จำลองสอบแล้ว</dt>
-        <dd>${examsTaken} / 4 วิชา</dd>
+        <dd>${examsTaken} / ${availableSubjects.length} วิชา</dd>
       </div>
       <div class="stat-item">
         <dt>ข้อที่ติดดาวทบทวน</dt>
@@ -548,7 +611,7 @@
     // Quick review list
     const qrEl = document.getElementById("quick-review-list");
     if (reviewItems.length === 0) {
-      qrEl.innerHTML = `<button type="button" class="quick-review-btn" disabled><span>ยังไม่มีข้อที่ติดดาวหรือข้อที่ตอบผิดใน${escapeHtml(setMeta.label)}</span><span>0 ข้อ</span></button>`;
+      qrEl.innerHTML = `<button type="button" class="quick-review-btn" disabled><span>ยังไม่มีข้อที่ติดดาวหรือข้อที่ตอบผิดใน${escapeHtml(yearMeta.label)} ${escapeHtml(setMeta.label)}</span><span>0 ข้อ</span></button>`;
     } else {
       qrEl.innerHTML = reviewItems
         .map(
@@ -686,7 +749,7 @@
     const { paper, mode, filter } = session;
     document.getElementById("session-subject-title").textContent = paper.subjectName;
     document.getElementById("session-meta-label").textContent =
-      `รหัสวิชา ${paper.subjectCode} · ชุดที่ ${paper.setCode} · ${mode === "exam" ? "โหมดจำลองสอบจริง" : "โหมดติวข้อสอบ"}`;
+      `รหัสวิชา ${paper.subjectCode} · ปี ${paper.year} · ชุดที่ ${paper.setCode} · ${mode === "exam" ? "โหมดจำลองสอบจริง" : "โหมดติวข้อสอบ"}`;
 
     const tutorFilterBar = document.getElementById("tutor-filter-bar");
     const tutorScorePill = document.getElementById("tutor-score-pill");
@@ -1273,7 +1336,7 @@
     const usedSec = elapsedSec % 60;
 
     document.getElementById("result-title").textContent =
-      `ผลคะแนนจำลองสอบวิชา${paper.subjectName} (ชุดที่ ${paper.setCode})`;
+      `ผลคะแนนจำลองสอบวิชา${paper.subjectName} (ปี ${paper.year} · ชุดที่ ${paper.setCode})`;
     document.getElementById("result-subtitle").textContent =
       `รหัสวิชา ${paper.subjectCode} · ใช้เวลาทำข้อสอบ ${usedMin} นาที ${usedSec} วินาที`;
     document.getElementById("result-total-score").textContent = totalEarned.toFixed(2);
@@ -1403,14 +1466,29 @@
       renderHome();
     });
 
-    // Topbar Set Switcher
-    document.querySelectorAll("[data-set-group]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        store.selectedGroup = btn.dataset.setGroup;
-        saveStore();
-        renderHome();
+    // Topbar Year & Set Switchers (event delegation for dynamic buttons)
+    const topbarControls = document.querySelector(".topbar-controls");
+    if (topbarControls) {
+      topbarControls.addEventListener("click", (e) => {
+        const yearBtn = e.target.closest("[data-exam-year]");
+        if (yearBtn) {
+          store.selectedYear = Number(yearBtn.dataset.examYear);
+          const ym = getActiveYearMeta();
+          if (!ym.sets.some((s) => s.group === store.selectedGroup)) {
+            store.selectedGroup = ym.sets[0]?.group || "A";
+          }
+          saveStore();
+          renderHome();
+          return;
+        }
+        const setBtn = e.target.closest("[data-set-group]");
+        if (setBtn) {
+          store.selectedGroup = setBtn.dataset.setGroup;
+          saveStore();
+          renderHome();
+        }
       });
-    });
+    }
 
     // Font Size Switcher
     document.querySelectorAll(".font-btn").forEach((btn) => {
@@ -1437,9 +1515,11 @@
     });
     document.getElementById("btn-confirm-reset").addEventListener("click", () => {
       const keepFont = store.fontScale;
+      const keepYear = store.selectedYear;
       const keepGroup = store.selectedGroup;
       store = defaultStore();
       store.fontScale = keepFont;
+      store.selectedYear = keepYear;
       store.selectedGroup = keepGroup;
       saveStore();
       document.getElementById("reset-confirm-row").hidden = true;
